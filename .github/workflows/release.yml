@@ -18,21 +18,27 @@ jobs:
       - name: Test
         run: swift test
 
-      - name: Build app
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          VERSION="$VERSION" SWIFTPM_FLAGS="--arch arm64 --arch x86_64" ./build.sh
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - name: Verify bundle
+      # Two downloads: a native Apple silicon build, and a universal one that also runs on Intel.
+      - name: Build and package (arm64)
         run: |
-          codesign --verify --deep --strict build/GitMenuBar.app
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/GitMenuBar.app/Contents/Info.plist)" = "$VERSION"
+          SWIFTPM_FLAGS="--arch arm64" ./build.sh
+          test "$(lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar)" = "arm64"
+          ./scripts/verify-app.sh
+          ditto -c -k --keepParent build/GitMenuBar.app "GitMenuBar-$VERSION-arm64.zip"
 
-      - name: Package
+      - name: Build and package (universal)
         run: |
-          ditto -c -k --keepParent build/GitMenuBar.app "GitMenuBar-$VERSION.zip"
-          shasum -a 256 "GitMenuBar-$VERSION.zip" > "GitMenuBar-$VERSION.zip.sha256"
+          SWIFTPM_FLAGS="--arch arm64 --arch x86_64" ./build.sh
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q x86_64
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q arm64
+          ./scripts/verify-app.sh
+          ditto -c -k --keepParent build/GitMenuBar.app "GitMenuBar-$VERSION-universal.zip"
+
+      - name: Checksums
+        run: shasum -a 256 GitMenuBar-*.zip | tee SHA256SUMS.txt
 
       - name: Publish release
         env:
@@ -41,13 +47,15 @@ jobs:
           cat > notes.md <<'EOF'
           ## Install
 
-          1. Download `GitMenuBar-*.zip`, unzip it, and move `GitMenuBar.app` to `/Applications`.
+          1. Download the zip for your Mac, unzip it, and move `GitMenuBar.app` to `/Applications`:
+             - `GitMenuBar-*-arm64.zip` for Apple silicon (M1 and later)
+             - `GitMenuBar-*-universal.zip` for Intel Macs (also runs on Apple silicon)
           2. The app is not notarized, so clear the download quarantine once:
              `xattr -dr com.apple.quarantine /Applications/GitMenuBar.app`
-          3. Open it. Universal build (Apple silicon and Intel), macOS 13 or later.
+          3. Open it. Requires macOS 13 or later.
           EOF
           gh release create "$GITHUB_REF_NAME" \
-            "GitMenuBar-$VERSION.zip" "GitMenuBar-$VERSION.zip.sha256" \
+            "GitMenuBar-$VERSION-arm64.zip" "GitMenuBar-$VERSION-universal.zip" SHA256SUMS.txt \
             --title "GitMenuBar $VERSION" \
             --notes-file notes.md \
             --generate-notes

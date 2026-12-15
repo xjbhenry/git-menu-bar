@@ -31,10 +31,9 @@ jobs:
 
       - name: Verify bundle
         run: |
-          codesign --verify --deep --strict build/GitMenuBar.app
-          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | tee /dev/stderr | grep -q "x86_64"
-          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q "arm64"
-          test -f build/GitMenuBar.app/Contents/Resources/AppIcon.icns
+          ./scripts/verify-app.sh
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q x86_64
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q arm64
 
       - name: Package
         run: ditto -c -k --keepParent build/GitMenuBar.app GitMenuBar.zip

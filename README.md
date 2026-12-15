@@ -23,8 +23,8 @@ There is no Dock icon and no main window, only the menu bar panel.
 
 ## Install
 
-Download the latest `GitMenuBar-*.zip` from [Releases](../../releases), unzip it, and move
-`GitMenuBar.app` to `/Applications`. The app is not notarized, so clear the download
+Download the latest zip from [Releases](../../releases) — `arm64` for Apple silicon,
+`universal` for Intel Macs — unzip it, and move `GitMenuBar.app` to `/Applications`. The app is not notarized, so clear the download
 quarantine once before opening it:
 
 ```sh
@@ -75,7 +75,7 @@ GITMENUBAR_DEMO=1 GITMENUBAR_SCREENSHOTS=docs/screenshots build/GitMenuBar.app/C
 
 ## Releasing
 
-Pushing a tag builds a universal app and publishes it as a GitHub Release:
+Pushing a tag publishes a GitHub Release with an Apple silicon build and a universal build:
 
 ```sh
 git tag v1.0.0 && git push origin v1.0.0

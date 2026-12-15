@@ -14,10 +14,17 @@ Each row shows the repository, CI status, review state and diff size; clicking i
 There is no Dock icon and no main window, only the menu bar panel.
 
 <p align="center">
-  <img src="docs/screenshots/needs-review.png" width="32%" alt="Needs review tab">
-  <img src="docs/screenshots/my-prs.png" width="32%" alt="My PRs tab">
-  <img src="docs/screenshots/landed.png" width="32%" alt="Landed tab">
+  <img src="docs/screenshots/my-prs.png" width="512" alt="My PRs tab">
 </p>
+
+<details>
+<summary>More screenshots</summary>
+<p align="center">
+  <img src="docs/screenshots/needs-review.png" width="512" alt="Needs review tab"><br>
+  <img src="docs/screenshots/landed.png" width="512" alt="Landed tab"><br>
+  <img src="docs/screenshots/settings.png" width="512" alt="Settings">
+</p>
+</details>
 
 <sub>Screenshots use made-up data.</sub>
 

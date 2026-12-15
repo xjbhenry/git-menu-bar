@@ -64,7 +64,8 @@ signature, which an ad-hoc signed build does not have.
 - **Show GitHub Actions tab** — off by default. When on, the app also lists workflow runs you
   triggered in the repositories of your own PRs and your own recently pushed repositories (up
   to 10 repositories), and refreshes every minute while a run is unfinished.
-- **Show pull requests from** — last week up to all time (default: last 3 months).
+- **Look back** — how far back each tab reaches, from last week up to all time. Defaults: last
+  month for Needs review and My PRs, last week for Landed and Actions.
 - **Refresh every** — 1 to 30 minutes (default: 5).
 
 ## Build from source

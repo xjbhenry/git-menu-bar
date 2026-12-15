@@ -18,6 +18,7 @@ struct SettingsView: View {
             } else {
                 if !store.accounts.isEmpty { accountsCard }
                 addCard
+                lookbackCard
                 preferencesCard
             }
         }
@@ -192,6 +193,35 @@ struct SettingsView: View {
         store.startSignIn(host: normalized)
     }
 
+    // MARK: - Look back
+
+    /// One row per visible tab: how far back that tab's list reaches.
+    private var lookbackCard: some View {
+        Card(title: "Look back") {
+            VStack(spacing: 10) {
+                ForEach(Array(store.visibleTabs.enumerated()), id: \.element) { index, tab in
+                    if index > 0 { Divider() }
+                    HStack {
+                        Text(tab.settingsTitle)
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { store.lookback[tab] },
+                            set: { store.lookback[tab] = $0 }
+                        )) {
+                            ForEach(TimeRange.allCases) { range in
+                                Text(range.title).tag(range)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+                }
+            }
+            .font(.system(size: 13))
+        }
+    }
+
     // MARK: - Preferences
 
     private var preferencesCard: some View {
@@ -235,19 +265,6 @@ struct SettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                }
-                Divider()
-                HStack {
-                    Text("Show pull requests from")
-                    Spacer()
-                    Picker("", selection: $store.timeRange) {
-                        ForEach(TimeRange.allCases) { range in
-                            Text(range.title).tag(range)
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .fixedSize()
                 }
                 Divider()
                 HStack {

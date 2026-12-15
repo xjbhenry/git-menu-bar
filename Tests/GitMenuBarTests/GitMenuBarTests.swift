@@ -46,9 +46,31 @@ struct AccountTests {
 struct SearchQueryTests {
     private let now = date("2026-12-15T12:00:00Z")
 
-    @Test func testDefaultRangeIsThreeMonths() {
-        #expect(TimeRange.fallback == .threeMonths)
-        #expect(TimeRange.fallback.rawValue == 90)
+    @Test func testOpenWorkLooksBackAMonthAndHistoryAWeekByDefault() {
+        let defaults = Lookback()
+        #expect(defaults[.review] == .month)
+        #expect(defaults[.created] == .month)
+        #expect(defaults[.landed] == .week)
+        #expect(defaults[.actions] == .week)
+    }
+
+    @Test func testLookbackIsSavedPerTabAndUnsetTabsKeepTheirDefault() throws {
+        let suite = "GitMenuBarTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(Lookback.load(from: defaults) == Lookback(), "nothing saved yet")
+
+        var changed = Lookback()
+        changed[.landed] = .year
+        changed[.review] = .unlimited
+        changed.save(to: defaults)
+        let loaded = Lookback.load(from: defaults)
+        #expect(loaded == changed)
+        #expect(loaded[.created] == .month)
+
+        defaults.set(12345, forKey: "lookbackDays.actions")
+        #expect(Lookback.load(from: defaults)[.actions] == .week, "an unknown value falls back to the default")
     }
 
     @Test func testAllRangesAreOffered() {

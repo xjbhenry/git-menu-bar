@@ -101,6 +101,53 @@ extension PRSection {
     }
 }
 
+/// How far back each tab looks. Open work defaults to a month; history (landed PRs and
+/// finished workflow runs) grows quickly, so it defaults to a week.
+struct Lookback: Equatable {
+    var review = TimeRange.month
+    var created = TimeRange.month
+    var landed = TimeRange.week
+    var actions = TimeRange.week
+
+    subscript(tab: PanelTab) -> TimeRange {
+        get {
+            switch tab {
+            case .review: return review
+            case .created: return created
+            case .landed: return landed
+            case .actions: return actions
+            }
+        }
+        set {
+            switch tab {
+            case .review: review = newValue
+            case .created: created = newValue
+            case .landed: landed = newValue
+            case .actions: actions = newValue
+            }
+        }
+    }
+
+    private static func key(_ tab: PanelTab) -> String { "lookbackDays.\(tab.rawValue)" }
+
+    /// Saved values, falling back to the default for any tab that has none (or an unknown one).
+    static func load(from defaults: UserDefaults) -> Lookback {
+        var lookback = Lookback()
+        for tab in PanelTab.allCases {
+            if let days = defaults.object(forKey: key(tab)) as? Int, let range = TimeRange(rawValue: days) {
+                lookback[tab] = range
+            }
+        }
+        return lookback
+    }
+
+    func save(to defaults: UserDefaults) {
+        for tab in PanelTab.allCases {
+            defaults.set(self[tab].rawValue, forKey: Self.key(tab))
+        }
+    }
+}
+
 /// How far back to look. The raw value is the number of days; 0 means no limit.
 enum TimeRange: Int, CaseIterable, Identifiable {
     case week = 7
@@ -110,7 +157,6 @@ enum TimeRange: Int, CaseIterable, Identifiable {
     case year = 365
     case unlimited = 0
 
-    static let fallback = TimeRange.threeMonths
     var id: Int { rawValue }
 
     var title: String {
@@ -207,6 +253,16 @@ enum PanelTab: String, CaseIterable, Identifiable {
     }
 
     var title: String {
+        switch self {
+        case .review: return "Needs review"
+        case .created: return "My PRs"
+        case .landed: return "Landed"
+        case .actions: return "Actions"
+        }
+    }
+
+    /// Label for this tab's row in Settings.
+    var settingsTitle: String {
         switch self {
         case .review: return "Needs review"
         case .created: return "My PRs"

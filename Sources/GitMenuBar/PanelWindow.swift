@@ -176,12 +176,12 @@ final class StatusItemController: NSObject {
             }),
             ("my-prs", { [store] in store.selectedTab = .created }),
             ("landed", { [store] in store.selectedTab = .landed }),
-            ("settings", { [store] in store.showingSettings = true }),
             ("actions", { [store] in
-                store.showingSettings = false
                 store.showActions = true
                 store.selectedTab = .actions
             }),
+            // Settings is captured with the Actions tab on, so every option is visible.
+            ("settings", { [store] in store.showingSettings = true }),
         ]
         func capture(_ index: Int) {
             guard index < shots.count, let hosting else { return NSApp.terminate(nil) }

@@ -20,10 +20,10 @@ final class PRStore: ObservableObject {
         }
     }
 
-    @Published var timeRange: TimeRange {
+    @Published var lookback: Lookback {
         didSet {
-            guard timeRange != oldValue else { return }
-            UserDefaults.standard.set(timeRange.rawValue, forKey: Keys.timeRange)
+            guard lookback != oldValue else { return }
+            if !isDemo { lookback.save(to: .standard) }
             refresh()
         }
     }
@@ -47,7 +47,6 @@ final class PRStore: ObservableObject {
         static let showActions = "showActionsTab"
         static let accounts = "accounts"
         static let refreshMinutes = "refreshMinutes"
-        static let timeRange = "timeRangeDays"
     }
 
     /// Set when a refresh is asked for while one is running, so the newest settings still get fetched.
@@ -66,8 +65,7 @@ final class PRStore: ObservableObject {
         isDemo = demo
         let saved = UserDefaults.standard.integer(forKey: Keys.refreshMinutes)
         refreshMinutes = saved > 0 ? saved : 5
-        timeRange = (UserDefaults.standard.object(forKey: Keys.timeRange) as? Int)
-            .flatMap(TimeRange.init(rawValue:)) ?? .fallback
+        lookback = demo ? Lookback() : Lookback.load(from: .standard)
         showActions = demo || UserDefaults.standard.bool(forKey: Keys.showActions)
         if demo {
             accounts = [Account(host: Demo.host)]
@@ -227,7 +225,7 @@ final class PRStore: ObservableObject {
         }
         isLoading = true
         let snapshot = accounts
-        let range = timeRange
+        let lookback = lookback
         let includeRuns = showActions
         Task {
             await withTaskGroup(of: (String, Result<AccountResult, Error>).self) { group in
@@ -237,7 +235,7 @@ final class PRStore: ObservableObject {
                             // File / `gh` lookups block, so keep them off the main actor.
                             let token = await Task.detached { Credentials.token(for: account.host) }.value
                             guard let token else { throw GitHubError.noToken }
-                            return (account.host, .success(try await GitHubClient.fetch(account: account, token: token, range: range, includeRuns: includeRuns)))
+                            return (account.host, .success(try await GitHubClient.fetch(account: account, token: token, lookback: lookback, includeRuns: includeRuns)))
                         } catch {
                             return (account.host, .failure(error))
                         }

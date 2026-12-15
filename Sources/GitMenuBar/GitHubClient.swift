@@ -41,7 +41,7 @@ enum GitHubClient {
     }
     """
 
-    static func fetch(account: Account, token: String, range: TimeRange, includeRuns: Bool) async throws -> AccountResult {
+    static func fetch(account: Account, token: String, lookback: Lookback, includeRuns: Bool) async throws -> AccountResult {
         guard let url = account.graphQLURL else { throw GitHubError.badHost }
 
         var request = URLRequest(url: url, timeoutInterval: 30)
@@ -50,9 +50,9 @@ enum GitHubClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("GitMenuBar", forHTTPHeaderField: "User-Agent")
         let variables: [String: Any] = [
-            "review": PRSection.review.searchQuery(range: range),
-            "created": PRSection.created.searchQuery(range: range),
-            "landed": PRSection.landed.searchQuery(range: range),
+            "review": PRSection.review.searchQuery(range: lookback.review),
+            "created": PRSection.created.searchQuery(range: lookback.created),
+            "landed": PRSection.landed.searchQuery(range: lookback.landed),
             "n": pageSize,
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
@@ -65,7 +65,7 @@ enum GitHubClient {
         var result = try parse(data, host: account.host)
         if includeRuns {
             result.runs = await fetchRuns(account: account, token: token, login: result.login,
-                                          repos: result.actionRepos(), range: range)
+                                          repos: result.actionRepos(), range: lookback.actions)
         }
         return result
     }

@@ -9,6 +9,7 @@ final class PRStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var lastUpdated: Date?
     @Published var showingSettings = false
+    @Published var selectedSection: PRSection = .review
     @Published private(set) var signIn: DeviceSignIn?
     @Published private(set) var isStartingSignIn = false
     @Published var signInError: String?
@@ -36,15 +37,24 @@ final class PRStore: ObservableObject {
     /// Set when a refresh is asked for while one is running, so the newest settings still get fetched.
     private var refreshQueued = false
 
+    /// Demo mode shows made-up data and must never fetch, or overwrite real saved accounts.
+    private let isDemo: Bool
     private var timer: Timer?
     private var signInTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
 
-    init() {
+    init(demo: Bool = false) {
+        isDemo = demo
         let saved = UserDefaults.standard.integer(forKey: Keys.refreshMinutes)
         refreshMinutes = saved > 0 ? saved : 5
         timeRange = (UserDefaults.standard.object(forKey: Keys.timeRange) as? Int)
             .flatMap(TimeRange.init(rawValue:)) ?? .fallback
+        if demo {
+            accounts = [Account(host: Demo.host)]
+            results = [Demo.host: Demo.result()]
+            lastUpdated = Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: Date())
+            return
+        }
         if let data = UserDefaults.standard.data(forKey: Keys.accounts),
            let decoded = try? JSONDecoder().decode([Account].self, from: data) {
             accounts = decoded
@@ -166,6 +176,7 @@ final class PRStore: ObservableObject {
     }
 
     private func saveAccounts() {
+        guard !isDemo else { return }
         if let data = try? JSONEncoder().encode(accounts) {
             UserDefaults.standard.set(data, forKey: Keys.accounts)
         }
@@ -179,7 +190,7 @@ final class PRStore: ObservableObject {
     }
 
     func refresh() {
-        guard !accounts.isEmpty else { return }
+        guard !isDemo, !accounts.isEmpty else { return }
         guard !isLoading else {
             refreshQueued = true
             return

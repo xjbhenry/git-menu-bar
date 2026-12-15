@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="right" alt="GitMenuBar icon">
+
 # GitMenuBar
 
 A macOS menu bar app that shows your GitHub pull requests: the ones waiting on your
@@ -10,6 +12,14 @@ GitHub Enterprise Server, side by side.
 
 Each row shows the repository, CI status, review state and diff size; clicking it opens the PR.
 There is no Dock icon and no main window, only the menu bar panel.
+
+<p align="center">
+  <img src="docs/screenshots/needs-review.png" width="32%" alt="Needs review tab">
+  <img src="docs/screenshots/my-prs.png" width="32%" alt="My PRs tab">
+  <img src="docs/screenshots/landed.png" width="32%" alt="Landed tab">
+</p>
+
+<sub>Screenshots use made-up data.</sub>
 
 ## Install
 
@@ -53,6 +63,14 @@ Only the Xcode Command Line Tools are needed.
 swift test              # unit tests
 ./build.sh              # builds build/GitMenuBar.app
 ./build.sh install      # builds, installs to /Applications (or ~/Applications), and launches
+```
+
+To try the UI without signing in, or to regenerate the README screenshots, run the app in
+demo mode. It shows made-up pull requests and never touches the network or saved accounts:
+
+```sh
+GITMENUBAR_DEMO=1 build/GitMenuBar.app/Contents/MacOS/GitMenuBar
+GITMENUBAR_DEMO=1 GITMENUBAR_SCREENSHOTS=docs/screenshots build/GitMenuBar.app/Contents/MacOS/GitMenuBar
 ```
 
 ## Releasing

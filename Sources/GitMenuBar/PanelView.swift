@@ -14,7 +14,7 @@ enum Theme {
 
 struct PanelView: View {
     @EnvironmentObject private var store: PRStore
-    @ViewState private var section: PRSection = .review
+    private var section: PRSection { store.selectedSection }
 
     private var inSettings: Bool {
         store.showingSettings || store.accounts.isEmpty || store.signIn != nil
@@ -69,7 +69,7 @@ struct PanelView: View {
                     highlight: tab == .review,
                     selected: tab == section
                 ) {
-                    section = tab
+                    store.selectedSection = tab
                 }
             }
         }

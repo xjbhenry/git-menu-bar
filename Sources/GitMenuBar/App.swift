@@ -19,7 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.makeMainMenu()
-        controller = StatusItemController(store: PRStore())
+        let environment = ProcessInfo.processInfo.environment
+        let demo = environment["GITMENUBAR_DEMO"] != nil
+        controller = StatusItemController(store: PRStore(demo: demo))
+        if demo, let folder = environment["GITMENUBAR_SCREENSHOTS"] {
+            controller?.writeScreenshots(to: URL(fileURLWithPath: folder))
+        }
     }
 
     /// Never shown (the app has no menu bar of its own), but text fields only respond to

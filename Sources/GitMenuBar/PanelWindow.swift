@@ -152,6 +152,80 @@ final class StatusItemController: NSObject {
         }
     }
 
+    // MARK: - Screenshots (demo mode)
+
+    /// Renders each tab and Settings to `<folder>/<name>.png`, then quits. The panel is
+    /// drawn off-screen onto a plain backdrop with a shadow, since the real blurred
+    /// background only exists when composited over the desktop.
+    func writeScreenshots(to folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.ignoresMouseEvents = true  // or a row under the pointer is captured in its hover state
+        panel.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        panel.orderFrontRegardless()
+
+        let shots: [(name: String, prepare: () -> Void)] = [
+            ("needs-review", { [store] in store.selectedSection = .review }),
+            ("my-prs", { [store] in store.selectedSection = .created }),
+            ("landed", { [store] in store.selectedSection = .landed }),
+            ("settings", { [store] in store.showingSettings = true }),
+        ]
+        func capture(_ index: Int) {
+            guard index < shots.count, let hosting else { return NSApp.terminate(nil) }
+            shots[index].prepare()
+            // Give SwiftUI a moment to lay the new content out before measuring it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+                let size = NSSize(width: Self.width, height: ceil(hosting.fittingSize.height))
+                panel.setFrame(NSRect(origin: panel.frame.origin, size: size), display: true)
+                hosting.layoutSubtreeIfNeeded()
+                // Always 2x, whatever display the off-screen window happens to be associated with.
+                if let content = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                    content.size = size
+                    hosting.cacheDisplay(in: hosting.bounds, to: content)
+                    let png = Self.frameForScreenshot(content, size: size)
+                    try? png?.write(to: folder.appendingPathComponent("\(shots[index].name).png"))
+                }
+                capture(index + 1)
+            }
+        }
+        capture(0)
+    }
+
+    private static func frameForScreenshot(_ content: NSBitmapImageRep, size: NSSize) -> Data? {
+        let margin: CGFloat = 36
+        let scale = CGFloat(content.pixelsWide) / size.width
+        let canvas = NSSize(width: size.width + margin * 2, height: size.height + margin * 2)
+        guard let output = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(canvas.width * scale), pixelsHigh: Int(canvas.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+            let graphics = NSGraphicsContext(bitmapImageRep: output) else { return nil }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphics
+        graphics.cgContext.scaleBy(x: scale, y: scale)  // draw in points onto the pixel canvas
+        let body = NSRect(x: margin, y: margin, width: size.width, height: size.height)
+        let shape = NSBezierPath(roundedRect: body, xRadius: cornerRadius, yRadius: cornerRadius)
+
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        shadow.shadowBlurRadius = 22
+        shadow.shadowOffset = NSSize(width: 0, height: -8)
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        NSColor(white: 0.94, alpha: 1).setFill()
+        shape.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        shape.addClip()
+        content.draw(in: body)
+        NSGraphicsContext.restoreGraphicsState()
+        return output.representation(using: .png, properties: [:])
+    }
+
     private static func roundedMask(radius: CGFloat) -> NSImage {
         let edge = radius * 2 + 1
         let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in

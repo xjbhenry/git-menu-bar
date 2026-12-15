@@ -15,6 +15,7 @@ final class StatusItemController: NSObject {
     static let cornerRadius: CGFloat = 16
     static let gap: CGFloat = 6
     static let resizeDuration: TimeInterval = 0.25
+    static let screenshotScale: CGFloat = 2
 
     private let store: PRStore
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -161,6 +162,9 @@ final class StatusItemController: NSObject {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         panel.appearance = NSAppearance(named: .aqua)
         panel.ignoresMouseEvents = true  // or a row under the pointer is captured in its hover state
+        panel.forcedBackingScale = Self.screenshotScale
+        NotificationCenter.default.post(name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
+        hosting?.viewDidChangeBackingProperties()
         panel.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         panel.orderFrontRegardless()
 
@@ -178,9 +182,10 @@ final class StatusItemController: NSObject {
                 let size = NSSize(width: Self.width, height: ceil(hosting.fittingSize.height))
                 panel.setFrame(NSRect(origin: panel.frame.origin, size: size), display: true)
                 hosting.layoutSubtreeIfNeeded()
-                // Always 2x, whatever display the off-screen window happens to be associated with.
+                // Fixed scale, whatever display the off-screen window happens to be associated with.
                 if let content = NSBitmapImageRep(
-                    bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+                    bitmapDataPlanes: nil, pixelsWide: Int(size.width * Self.screenshotScale),
+                    pixelsHigh: Int(size.height * Self.screenshotScale),
                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
                     content.size = size
@@ -256,6 +261,11 @@ final class Panel: NSPanel {
         hidesOnDeactivate = false
         animationBehavior = .none
     }
+
+    /// Screenshots set this so content is rasterised at a fixed scale regardless of the
+    /// display. Without it, a 1x monitor yields 1x text stretched to fit, which looks soft.
+    var forcedBackingScale: CGFloat?
+    override var backingScaleFactor: CGFloat { forcedBackingScale ?? super.backingScaleFactor }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }

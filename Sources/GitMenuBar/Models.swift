@@ -12,6 +12,14 @@ struct Account: Codable, Identifiable, Hashable {
         URL(string: isDotCom ? "https://api.github.com/graphql" : "https://\(host)/api/graphql")
     }
 
+    /// REST API root: api.github.com for github.com, /api/v3 on GitHub Enterprise Server.
+    func restURL(path: String, query: [URLQueryItem] = []) -> URL? {
+        var components = URLComponents(string: isDotCom ? "https://api.github.com" : "https://\(host)/api/v3")
+        components?.path += path
+        if !query.isEmpty { components?.queryItems = query }
+        return components?.url
+    }
+
     var newTokenURL: URL? {
         URL(string: "https://\(host)/settings/tokens/new?scopes=repo,read:org&description=GitMenuBar")
     }
@@ -167,6 +175,122 @@ struct DeviceSignIn: Equatable {
 struct AccountResult {
     var login = ""
     var sections: [PRSection: SectionResult] = [:]
+    /// The viewer's own most recently pushed repositories.
+    var ownedRepos: [String] = []
+    var runs: [WorkflowRun] = []
+
+    /// Where to look for workflow runs the viewer triggered. GitHub has no cross-repository
+    /// "my runs" query, so this is the set of repositories they have recently worked in:
+    /// those of their open and landed PRs first, then their own recently pushed ones.
+    func actionRepos(limit: Int = 10) -> [String] {
+        let fromPRs = (sections[.created]?.items ?? []) + (sections[.landed]?.items ?? [])
+        var seen = Set<String>()
+        return (fromPRs.map(\.repo) + ownedRepos)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .prefix(limit)
+            .map { $0 }
+    }
+}
+
+/// The tabs across the top of the panel: the three PR lists plus workflow runs.
+enum PanelTab: String, CaseIterable, Identifiable {
+    case review, created, landed, actions
+    var id: String { rawValue }
+
+    var section: PRSection? {
+        switch self {
+        case .review: return .review
+        case .created: return .created
+        case .landed: return .landed
+        case .actions: return nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .review: return "Needs review"
+        case .created: return "My PRs"
+        case .landed: return "Landed"
+        case .actions: return "Actions"
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .review: return "You're all caught up"
+        case .actions: return "No workflow runs"
+        default: return section?.emptyMessage ?? ""
+        }
+    }
+
+    var emptyDetail: String? {
+        switch self {
+        case .review: return PRSection.review.emptyMessage
+        case .actions: return "Runs you trigger in repositories you've recently worked in appear here"
+        default: return nil
+        }
+    }
+}
+
+/// One GitHub Actions workflow run triggered by the signed-in user.
+struct WorkflowRun: Identifiable, Hashable {
+    let id: String
+    let host: String
+    let repo: String
+    let workflow: String
+    let title: String
+    let branch: String
+    let number: Int
+    let status: String        // queued | in_progress | completed | waiting | requested | pending
+    let conclusion: String?   // success | failure | cancelled | skipped | timed_out | ...
+    let url: URL
+    let createdAt: Date
+
+    enum State: String {
+        case running, queued, success, failure, cancelled, neutral
+
+        var label: String {
+            switch self {
+            case .running: return "Running"
+            case .queued: return "Queued"
+            case .success: return "Success"
+            case .failure: return "Failed"
+            case .cancelled: return "Cancelled"
+            case .neutral: return "Skipped"
+            }
+        }
+    }
+
+    var state: State {
+        guard status == "completed" else {
+            return status == "in_progress" ? .running : .queued
+        }
+        switch conclusion {
+        case "success": return .success
+        case "failure", "timed_out", "startup_failure": return .failure
+        case "cancelled": return .cancelled
+        default: return .neutral
+        }
+    }
+
+    var isActive: Bool { status != "completed" }
+
+    /// Unfinished runs first, then everything else, each newest first.
+    static func groups(of runs: [WorkflowRun]) -> [RunGroup] {
+        let sorted = runs.sorted { $0.createdAt > $1.createdAt }
+        let active = sorted.filter(\.isActive)
+        let finished = sorted.filter { !$0.isActive }
+        var groups: [RunGroup] = []
+        if !active.isEmpty { groups.append(RunGroup(title: "In progress", items: active)) }
+        if !finished.isEmpty { groups.append(RunGroup(title: "Finished", items: finished)) }
+        return groups
+    }
+}
+
+struct RunGroup: Identifiable {
+    let title: String
+    let items: [WorkflowRun]
+    var id: String { title }
 }
 
 /// On recent SDKs `@State` resolves to a macro whose compiler plugin ships only with full Xcode.

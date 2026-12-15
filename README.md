@@ -9,6 +9,7 @@ GitHub Enterprise Server, side by side.
 - **Needs review** — open PRs where your review is requested; the count shows in the menu bar.
 - **My PRs** — your open PRs, grouped by state (changes requested, approved, waiting, drafts).
 - **Landed** — your merged PRs, newest first.
+- **Actions** (optional, off by default) — GitHub Actions runs you triggered, unfinished ones first.
 
 Each row shows the repository, CI status, review state and diff size; clicking it opens the PR.
 There is no Dock icon and no main window, only the menu bar panel.
@@ -22,6 +23,7 @@ There is no Dock icon and no main window, only the menu bar panel.
 <p align="center">
   <img src="docs/screenshots/needs-review.png" width="512" alt="Needs review tab"><br>
   <img src="docs/screenshots/landed.png" width="512" alt="Landed tab"><br>
+  <img src="docs/screenshots/actions.png" width="512" alt="Actions tab"><br>
   <img src="docs/screenshots/settings.png" width="512" alt="Settings">
 </p>
 </details>
@@ -59,6 +61,9 @@ signature, which an ad-hoc signed build does not have.
 ## Settings
 
 - **Launch at login** — on by default; implemented as a per-user LaunchAgent.
+- **Show GitHub Actions tab** — off by default. When on, the app also lists workflow runs you
+  triggered in the repositories of your own PRs and your own recently pushed repositories (up
+  to 10 repositories), and refreshes every minute while a run is unfinished.
 - **Show pull requests from** — last week up to all time (default: last 3 months).
 - **Refresh every** — 1 to 30 minutes (default: 5).
 

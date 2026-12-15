@@ -59,7 +59,32 @@ enum Demo {
                hoursAgo: 24 * 20, plus: 37, minus: 35, merged: true),
         ]
 
+        func run(_ title: String, _ repo: String, _ workflow: String, _ runNumber: Int, branch: String,
+                 minutesAgo: Double, status: String = "completed", conclusion: String? = "success") -> WorkflowRun {
+            number += 1
+            return WorkflowRun(
+                id: "demo-run-\(number)", host: host, repo: repo, workflow: workflow, title: title,
+                branch: branch, number: runNumber, status: status, conclusion: conclusion,
+                url: URL(string: "https://github.com/\(repo)/actions/runs/\(number)")!,
+                createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        }
+        let runs = [
+            run("Cache search results per tenant", "acme/search", "CI", 1893, branch: "tenant-cache",
+                minutesAgo: 2, status: "in_progress", conclusion: nil),
+            run("Release v2.4.0", "acme/web-app", "Release", 57, branch: "v2.4.0",
+                minutesAgo: 4, status: "queued", conclusion: nil),
+            run("Dark mode for the settings page", "acme/web-app", "CI", 4410, branch: "dark-settings",
+                minutesAgo: 35),
+            run("Add retry with backoff to webhook sender", "acme/notifications", "Integration tests", 612,
+                branch: "webhook-retry", minutesAgo: 90, conclusion: "failure"),
+            run("Fix timezone bug in weekly digest", "acme/notifications", "Deploy to staging", 208,
+                branch: "main", minutesAgo: 150),
+            run("Prototype: streaming CSV export", "acme/reports", "CI", 977, branch: "csv-stream",
+                minutesAgo: 60 * 26, conclusion: "cancelled"),
+        ]
+
         var result = AccountResult(login: login)
+        result.runs = runs
         result.sections[.review] = SectionResult(total: review.count, items: review)
         result.sections[.created] = SectionResult(total: created.count, items: created)
         result.sections[.landed] = SectionResult(total: landed.count, items: landed)

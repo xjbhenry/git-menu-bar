@@ -9,7 +9,7 @@ final class PRStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var lastUpdated: Date?
     @Published var showingSettings = false
-    @Published var selectedSection: PRSection = .review
+    @Published var selectedTab: PanelTab = .review
     @Published private(set) var signIn: DeviceSignIn?
     @Published private(set) var isStartingSignIn = false
     @Published var signInError: String?
@@ -28,7 +28,23 @@ final class PRStore: ObservableObject {
         }
     }
 
+    /// The Actions tab is opt-in: it costs one extra request per repository on every refresh.
+    @Published var showActions: Bool {
+        didSet {
+            guard showActions != oldValue else { return }
+            if !isDemo { UserDefaults.standard.set(showActions, forKey: Keys.showActions) }
+            if !showActions, selectedTab == .actions { selectedTab = .review }
+            scheduleFastRefreshIfNeeded()
+            refresh()
+        }
+    }
+
+    var visibleTabs: [PanelTab] {
+        PanelTab.allCases.filter { $0 != .actions || showActions }
+    }
+
     private enum Keys {
+        static let showActions = "showActionsTab"
         static let accounts = "accounts"
         static let refreshMinutes = "refreshMinutes"
         static let timeRange = "timeRangeDays"
@@ -40,6 +56,9 @@ final class PRStore: ObservableObject {
     /// Demo mode shows made-up data and must never fetch, or overwrite real saved accounts.
     private let isDemo: Bool
     private var timer: Timer?
+    private var fastRefresh: DispatchWorkItem?
+    /// While a workflow run is unfinished, check back this often instead of waiting for the timer.
+    static let activeRunRefreshInterval: TimeInterval = 60
     private var signInTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
 
@@ -49,6 +68,7 @@ final class PRStore: ObservableObject {
         refreshMinutes = saved > 0 ? saved : 5
         timeRange = (UserDefaults.standard.object(forKey: Keys.timeRange) as? Int)
             .flatMap(TimeRange.init(rawValue:)) ?? .fallback
+        showActions = demo || UserDefaults.standard.bool(forKey: Keys.showActions)
         if demo {
             accounts = [Account(host: Demo.host)]
             results = [Demo.host: Demo.result()]
@@ -91,6 +111,16 @@ final class PRStore: ObservableObject {
 
     func groups(_ section: PRSection) -> [PRGroup] {
         section.groups(of: items(section))
+    }
+
+    func runGroups() -> [RunGroup] {
+        guard showActions else { return [] }
+        return WorkflowRun.groups(of: accounts.flatMap { results[$0.host]?.runs ?? [] })
+    }
+
+    var activeRunCount: Int {
+        guard showActions else { return 0 }
+        return accounts.reduce(0) { $0 + (results[$1.host]?.runs.filter(\.isActive).count ?? 0) }
     }
 
     func login(for host: String) -> String? {
@@ -198,6 +228,7 @@ final class PRStore: ObservableObject {
         isLoading = true
         let snapshot = accounts
         let range = timeRange
+        let includeRuns = showActions
         Task {
             await withTaskGroup(of: (String, Result<AccountResult, Error>).self) { group in
                 for account in snapshot {
@@ -206,7 +237,7 @@ final class PRStore: ObservableObject {
                             // File / `gh` lookups block, so keep them off the main actor.
                             let token = await Task.detached { Credentials.token(for: account.host) }.value
                             guard let token else { throw GitHubError.noToken }
-                            return (account.host, .success(try await GitHubClient.fetch(account: account, token: token, range: range)))
+                            return (account.host, .success(try await GitHubClient.fetch(account: account, token: token, range: range, includeRuns: includeRuns)))
                         } catch {
                             return (account.host, .failure(error))
                         }
@@ -226,11 +257,23 @@ final class PRStore: ObservableObject {
             }
             lastUpdated = Date()
             isLoading = false
+            scheduleFastRefreshIfNeeded()
             if refreshQueued {
                 refreshQueued = false
                 refresh()
             }
         }
+    }
+
+    private func scheduleFastRefreshIfNeeded() {
+        fastRefresh?.cancel()
+        fastRefresh = nil
+        guard activeRunCount > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.refresh() }
+        }
+        fastRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.activeRunRefreshInterval, execute: work)
     }
 
     private func scheduleTimer() {

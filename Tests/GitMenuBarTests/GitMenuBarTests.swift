@@ -215,3 +215,102 @@ struct AgeTests {
         #expect(age(-30) == "now", "clock skew must not produce negative ages")
     }
 }
+
+private func makeRun(_ id: String, status: String = "completed", conclusion: String? = "success",
+                     created: String = "2026-12-15T10:00:00Z") -> WorkflowRun {
+    WorkflowRun(id: id, host: "github.com", repo: "o/r", workflow: "CI", title: id, branch: "main",
+                number: 1, status: status, conclusion: conclusion,
+                url: URL(string: "https://github.com/o/r/actions/runs/1")!, createdAt: date(created))
+}
+
+struct WorkflowRunTests {
+    @Test func testRestEndpointDiffersBetweenDotComAndEnterprise() {
+        let query = [URLQueryItem(name: "actor", value: "me"), URLQueryItem(name: "created", value: ">=2026-12-08")]
+        #expect(Account(host: "github.com").restURL(path: "/repos/o/r/actions/runs", query: query)?.absoluteString
+            == "https://api.github.com/repos/o/r/actions/runs?actor=me&created=%3E%3D2026-12-08")
+        #expect(Account(host: "github.acme.com").restURL(path: "/repos/o/r/actions/runs")?.absoluteString
+            == "https://github.acme.com/api/v3/repos/o/r/actions/runs")
+    }
+
+    @Test func testStateMapsStatusAndConclusion() {
+        #expect(makeRun("a", status: "in_progress", conclusion: nil).state == .running)
+        #expect(makeRun("a", status: "queued", conclusion: nil).state == .queued)
+        #expect(makeRun("a", status: "waiting", conclusion: nil).state == .queued)
+        #expect(makeRun("a", conclusion: "success").state == .success)
+        #expect(makeRun("a", conclusion: "failure").state == .failure)
+        #expect(makeRun("a", conclusion: "timed_out").state == .failure)
+        #expect(makeRun("a", conclusion: "cancelled").state == .cancelled)
+        #expect(makeRun("a", conclusion: "skipped").state == .neutral)
+        #expect(makeRun("a", status: "queued", conclusion: nil).isActive)
+        #expect(!makeRun("a").isActive)
+    }
+
+    @Test func testUnfinishedRunsAreGroupedFirstAndEachGroupIsNewestFirst() {
+        let groups = WorkflowRun.groups(of: [
+            makeRun("done-old", created: "2026-12-14T10:00:00Z"),
+            makeRun("queued", status: "queued", conclusion: nil, created: "2026-12-15T09:00:00Z"),
+            makeRun("done-new", conclusion: "failure", created: "2026-12-15T11:00:00Z"),
+            makeRun("running", status: "in_progress", conclusion: nil, created: "2026-12-15T09:30:00Z"),
+        ])
+        #expect(groups.map(\.title) == ["In progress", "Finished"])
+        #expect(groups.map { $0.items.map(\.id) } == [["running", "queued"], ["done-new", "done-old"]])
+        #expect(WorkflowRun.groups(of: []).isEmpty)
+        #expect(WorkflowRun.groups(of: [makeRun("only")]).map(\.title) == ["Finished"])
+    }
+
+    @Test func testParsesRunsAndSkipsIncompleteOnes() {
+        let data = Data("""
+        {"total_count": 3, "workflow_runs": [
+          {"id": 42, "name": "CI", "display_title": "Fix the thing", "head_branch": "fix", "run_number": 7,
+           "status": "completed", "conclusion": "failure", "html_url": "https://github.acme.com/o/r/actions/runs/42",
+           "created_at": "2026-12-15T10:00:00Z", "repository": {"full_name": "o/r"}},
+          {"id": 43, "name": "Release", "status": "queued", "conclusion": null,
+           "html_url": "https://github.acme.com/o/r/actions/runs/43", "created_at": "2026-12-15T11:00:00Z",
+           "repository": {"full_name": "o/r"}},
+          {"id": 44, "name": "No URL"}
+        ]}
+        """.utf8)
+        let runs = GitHubClient.parseRuns(data, host: "github.acme.com")
+        #expect(runs.count == 2)
+        #expect(runs[0].id == "github.acme.com/run/42")
+        #expect(runs[0].title == "Fix the thing")
+        #expect(runs[0].workflow == "CI")
+        #expect(runs[0].repo == "o/r")
+        #expect(runs[0].branch == "fix")
+        #expect(runs[0].number == 7)
+        #expect(runs[0].state == .failure)
+        #expect(runs[1].title == "Release", "falls back to the workflow name when there is no display title")
+        #expect(runs[1].state == .queued)
+    }
+
+    @Test func testUnparseableRunsResponseYieldsNothing() {
+        #expect(GitHubClient.parseRuns(Data("{\"message\": \"Not Found\"}".utf8), host: "github.com").isEmpty)
+        #expect(GitHubClient.parseRuns(Data("not json".utf8), host: "github.com").isEmpty)
+    }
+
+    @Test func testActionReposComeFromOwnPRsThenOwnedReposWithoutDuplicates() {
+        func pr(_ repo: String) -> PullRequest {
+            PullRequest(id: repo, host: "github.com", number: 1, title: repo,
+                        url: URL(string: "https://github.com/o/r/pull/1")!, repo: repo, author: "me",
+                        avatarURL: nil, additions: nil, deletions: nil, isDraft: false,
+                        reviewDecision: nil, checkState: nil, updatedAt: Date(), mergedAt: nil)
+        }
+        var result = AccountResult(login: "me")
+        result.sections[.review] = SectionResult(total: 1, items: [pr("other/reviewed")])
+        result.sections[.created] = SectionResult(total: 2, items: [pr("acme/a"), pr("acme/b")])
+        result.sections[.landed] = SectionResult(total: 2, items: [pr("acme/b"), pr("acme/c")])
+        result.ownedRepos = ["me/tool", "acme/a"]
+        #expect(result.actionRepos() == ["acme/a", "acme/b", "acme/c", "me/tool"],
+                "repositories I only review in are not places I trigger runs")
+        #expect(result.actionRepos(limit: 2) == ["acme/a", "acme/b"])
+    }
+
+    @Test func testOwnedReposAreParsedFromTheViewer() throws {
+        let data = Data("""
+        {"data": {"viewer": {"login": "me", "repositories": {"nodes": [{"nameWithOwner": "me/tool"}, null]}},
+                  "review": {"issueCount": 0, "nodes": []}, "created": {"issueCount": 0, "nodes": []},
+                  "landed": {"issueCount": 0, "nodes": []}}}
+        """.utf8)
+        #expect(try GitHubClient.parse(data, host: "github.com").ownedRepos == ["me/tool"])
+    }
+}

@@ -169,10 +169,19 @@ final class StatusItemController: NSObject {
         panel.orderFrontRegardless()
 
         let shots: [(name: String, prepare: () -> Void)] = [
-            ("needs-review", { [store] in store.selectedSection = .review }),
-            ("my-prs", { [store] in store.selectedSection = .created }),
-            ("landed", { [store] in store.selectedSection = .landed }),
+            // The PR tabs are shown as they look by default, with the opt-in Actions tab off.
+            ("needs-review", { [store] in
+                store.showActions = false
+                store.selectedTab = .review
+            }),
+            ("my-prs", { [store] in store.selectedTab = .created }),
+            ("landed", { [store] in store.selectedTab = .landed }),
             ("settings", { [store] in store.showingSettings = true }),
+            ("actions", { [store] in
+                store.showingSettings = false
+                store.showActions = true
+                store.selectedTab = .actions
+            }),
         ]
         func capture(_ index: Int) {
             guard index < shots.count, let hosting else { return NSApp.terminate(nil) }

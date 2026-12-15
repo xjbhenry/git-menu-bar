@@ -224,6 +224,20 @@ struct SettingsView: View {
                 }
                 Divider()
                 HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Show GitHub Actions tab")
+                        Text("Workflow runs you triggered")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $store.showActions)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+                Divider()
+                HStack {
                     Text("Show pull requests from")
                     Spacer()
                     Picker("", selection: $store.timeRange) {

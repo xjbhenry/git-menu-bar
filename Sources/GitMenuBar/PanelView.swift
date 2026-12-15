@@ -14,7 +14,7 @@ enum Theme {
 
 struct PanelView: View {
     @EnvironmentObject private var store: PRStore
-    private var section: PRSection { store.selectedSection }
+    private var tab: PanelTab { store.selectedTab }
 
     private var inSettings: Bool {
         store.showingSettings || store.accounts.isEmpty || store.signIn != nil
@@ -61,15 +61,15 @@ struct PanelView: View {
 
     private var tabBar: some View {
         HStack(spacing: 2) {
-            ForEach(PRSection.allCases) { tab in
+            ForEach(store.visibleTabs) { item in
                 TabPill(
-                    title: tab.title,
-                    // Landed is history, so a running total there is noise.
-                    count: tab == .landed ? 0 : store.total(tab),
-                    highlight: tab == .review,
-                    selected: tab == section
+                    // Four tabs leave less room, so the longest label is shortened.
+                    title: item == .review && store.showActions ? "Review" : item.title,
+                    count: badgeCount(item),
+                    highlight: item == .review,
+                    selected: item == tab
                 ) {
-                    store.selectedSection = tab
+                    store.selectedTab = item
                 }
             }
         }
@@ -78,6 +78,17 @@ struct PanelView: View {
         .padding(.horizontal, 12)
         .padding(.top, 12)
         .padding(.bottom, 8)
+    }
+
+    /// Review and My PRs count what is open; Actions counts unfinished runs.
+    /// Landed is history, so a running total there is noise.
+    private func badgeCount(_ tab: PanelTab) -> Int {
+        switch tab {
+        case .review: return store.total(.review)
+        case .created: return store.total(.created)
+        case .landed: return 0
+        case .actions: return store.activeRunCount
+        }
     }
 
     @ViewBuilder
@@ -112,6 +123,15 @@ struct PanelView: View {
 
     @ViewBuilder
     private var list: some View {
+        if let section = tab.section {
+            pullRequestList(section)
+        } else {
+            runList
+        }
+    }
+
+    @ViewBuilder
+    private func pullRequestList(_ section: PRSection) -> some View {
         let groups = store.groups(section)
         let shown = groups.reduce(0) { $0 + $1.items.count }
         let hidden = max(store.total(section) - shown, 0)
@@ -139,39 +159,64 @@ struct PanelView: View {
                 .padding(.bottom, 6)
             }
             // Rows and headers have fixed heights, so the panel can hug its content exactly.
-            .frame(height: min(listHeight(groups, hasFooter: hidden > 0), Theme.maxListHeight))
+            .frame(height: listHeight(groups.map { (!$0.title.isEmpty, $0.items.count) }, hasFooter: hidden > 0))
         }
     }
 
-    private func listHeight(_ groups: [PRGroup], hasFooter: Bool) -> CGFloat {
+    @ViewBuilder
+    private var runList: some View {
+        let groups = store.runGroups()
+        if groups.isEmpty {
+            emptyState
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(groups) { group in
+                        GroupHeader(title: group.title, count: group.items.count)
+                        ForEach(group.items) { run in
+                            RunRow(run: run)
+                        }
+                    }
+                }
+                .padding(.bottom, 6)
+            }
+            .frame(height: listHeight(groups.map { (true, $0.items.count) }, hasFooter: false))
+        }
+    }
+
+    /// Each entry is (has a header, number of rows).
+    private func listHeight(_ groups: [(Bool, Int)], hasFooter: Bool) -> CGFloat {
         var height: CGFloat = 6
-        for group in groups {
-            if !group.title.isEmpty { height += Theme.groupHeaderHeight }
-            height += CGFloat(group.items.count) * Theme.rowHeight
+        for (hasHeader, rows) in groups {
+            if hasHeader { height += Theme.groupHeaderHeight }
+            height += CGFloat(rows) * Theme.rowHeight
         }
         if hasFooter { height += Theme.groupHeaderHeight }
-        return height
+        return min(height, Theme.maxListHeight)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        let tint = tab == .review ? Theme.open : Color.secondary
+        return VStack(spacing: 10) {
             if store.isLoading && store.lastUpdated == nil {
                 ProgressView().controlSize(.small)
-                Text("Loading pull requests…")
+                Text("Loading…")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             } else {
-                Image(systemName: section == .review ? "checkmark" : "tray")
+                Image(systemName: tab == .review ? "checkmark" : "tray")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(section == .review ? Theme.open : Color.secondary)
+                    .foregroundStyle(tint)
                     .frame(width: 44, height: 44)
-                    .background((section == .review ? Theme.open : Color.secondary).opacity(0.12), in: Circle())
-                Text(section == .review ? "You're all caught up" : section.emptyMessage)
+                    .background(tint.opacity(0.12), in: Circle())
+                Text(tab.emptyTitle)
                     .font(.system(size: 13, weight: .medium))
-                if section == .review {
-                    Text(section.emptyMessage)
+                if let detail = tab.emptyDetail {
+                    Text(detail)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 40)
                 }
             }
         }
@@ -416,6 +461,75 @@ struct PRRow: View {
         case ..<(365 * 86_400): return "\(Int(seconds / (30 * 86_400)))mo ago"
         default: return "\(Int(seconds / (365 * 86_400)))y ago"
         }
+    }
+}
+
+struct RunRow: View {
+    let run: WorkflowRun
+    @ViewState private var hovering = false
+
+    private var look: (symbol: String, color: Color) {
+        switch run.state {
+        case .running: return ("arrow.triangle.2.circlepath", Theme.pending)
+        case .queued: return ("clock", Theme.draft)
+        case .success: return ("checkmark", Theme.open)
+        case .failure: return ("xmark", Theme.danger)
+        case .cancelled: return ("slash.circle", Theme.draft)
+        case .neutral: return ("minus", Theme.draft)
+        }
+    }
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.open(run.url)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: look.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(look.color)
+                    .frame(width: 28, height: 28)
+                    .background(look.color.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(run.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(spacing: 4) {
+                        Text(verbatim: "\(run.repo) · \(run.workflow) #\(run.number)")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .layoutPriority(1)
+                        Text("· \(PRRow.age(run.createdAt))")
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Badge(text: run.state.label, color: look.color)
+                    if !run.branch.isEmpty {
+                        Text(verbatim: run.branch)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 110, alignment: .trailing)
+                    }
+                }
+                .fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Theme.rowHeight - 4)
+            .background(hovering ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .frame(height: Theme.rowHeight)
+        .onHover { hovering = $0 }
+        .help("\(run.title)\n\(run.url.absoluteString)")
     }
 }
 

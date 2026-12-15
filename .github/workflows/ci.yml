@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or PR makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Test
+        run: swift test
+
+      # Same universal build the release workflow ships, so packaging problems show up here first.
+      - name: Build app
+        run: SWIFTPM_FLAGS="--arch arm64 --arch x86_64" ./build.sh
+
+      - name: Verify bundle
+        run: |
+          codesign --verify --deep --strict build/GitMenuBar.app
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | tee /dev/stderr | grep -q "x86_64"
+          lipo -archs build/GitMenuBar.app/Contents/MacOS/GitMenuBar | grep -q "arm64"
+          test -f build/GitMenuBar.app/Contents/Resources/AppIcon.icns
+
+      - name: Package
+        run: ditto -c -k --keepParent build/GitMenuBar.app GitMenuBar.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GitMenuBar
+          path: GitMenuBar.zip
+          retention-days: 14

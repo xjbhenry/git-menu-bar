@@ -1,0 +1,64 @@
+# GitMenuBar
+
+A macOS menu bar app that shows your GitHub pull requests: the ones waiting on your
+review, the ones you have open, and the ones you landed. Works with github.com and
+GitHub Enterprise Server, side by side.
+
+- **Needs review** — open PRs where your review is requested; the count shows in the menu bar.
+- **My PRs** — your open PRs, grouped by state (changes requested, approved, waiting, drafts).
+- **Landed** — your merged PRs, newest first.
+
+Each row shows the repository, CI status, review state and diff size; clicking it opens the PR.
+There is no Dock icon and no main window, only the menu bar panel.
+
+## Install
+
+Download the latest `GitMenuBar-*.zip` from [Releases](../../releases), unzip it, and move
+`GitMenuBar.app` to `/Applications`. The app is not notarized, so clear the download
+quarantine once before opening it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/GitMenuBar.app
+```
+
+Requires macOS 13 or later.
+
+## Sign in
+
+Open the panel, enter a host (`github.com` or your Enterprise host), and click
+**Sign in with GitHub**. The app shows a one-time code and opens GitHub's device approval page.
+
+- Sign-in uses the GitHub CLI's public OAuth app, which is pre-registered on github.com and
+  on every GitHub Enterprise Server, so it needs no setup. GitHub labels the request
+  "GitHub CLI". To use your own OAuth app (with device flow enabled), enter its client ID
+  under **Other options**.
+- A personal access token with the `repo` and `read:org` scopes also works, as does an
+  existing `gh auth login` for that host.
+
+Tokens are stored in `~/Library/Application Support/GitMenuBar/tokens.json`, readable only
+by your user. They are not in the Keychain: macOS ties Keychain access to a stable code
+signature, which an ad-hoc signed build does not have.
+
+## Settings
+
+- **Launch at login** — on by default; implemented as a per-user LaunchAgent.
+- **Show pull requests from** — last week up to all time (default: last 3 months).
+- **Refresh every** — 1 to 30 minutes (default: 5).
+
+## Build from source
+
+Only the Xcode Command Line Tools are needed.
+
+```sh
+swift test              # unit tests
+./build.sh              # builds build/GitMenuBar.app
+./build.sh install      # builds, installs to /Applications (or ~/Applications), and launches
+```
+
+## Releasing
+
+Pushing a tag builds a universal app and publishes it as a GitHub Release:
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```

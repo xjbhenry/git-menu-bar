@@ -13,7 +13,7 @@ import SwiftUI
 final class StatusItemController: NSObject {
     static let width: CGFloat = 440
     static let cornerRadius: CGFloat = 16
-    static let gap: CGFloat = 6
+    static let gap: CGFloat = 0
     static let resizeDuration: TimeInterval = 0.25
     static let screenshotScale: CGFloat = 2
 
